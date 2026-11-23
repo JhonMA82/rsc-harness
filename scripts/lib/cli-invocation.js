@@ -74,8 +74,10 @@ export function materializeCliInstructions(dir, local) {
     else if (entry.isFile() && entry.name.endsWith('.md')) {
       const before = readFileSync(file, 'utf8');
       let after = cliInstructions(before, local);
-      if (typeof local === 'string' && entry.name === 'SKILL.md' && /\nname: suggest\n/.test(before)) {
-        after += '\n**RSC fork.** Use the installed fork entry shown in these instructions for sync, doctor and recovery. A version on the public npm package does not identify the fork. See the fork README for worktree setup.\n';
+      if (local && entry.name === 'SKILL.md' && /\nname: suggest\n/.test(before)) {
+        after += typeof local === 'string'
+          ? '\n**RSC fork.** Use the installed fork entry shown in these instructions for sync, doctor and recovery. A version on the public npm package does not identify the fork. See the fork README for worktree setup. This does not grant execution permissions.\n'
+          : '\n**Installed CLI.** Use `rsc` for unversioned `npx @ericrisco/rsc` commands, including commands suggested by hooks. Explicit package versions stay pinned. If `rsc` disappears from PATH, run sync with the declared package version to refresh these instructions. This does not grant execution permissions.\n';
       }
       if (after !== before) writeFileSync(file, after);
     }

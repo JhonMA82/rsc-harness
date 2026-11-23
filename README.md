@@ -132,6 +132,13 @@ Upgrade by installing a reviewed fork checkout or tarball, then run its `sync`. 
 `RSC_OMP_ALLOW_UPSTREAM_AUTO_UPDATE=1` remains an opt-in for projects that declare OMP. A separately
 invoked, older public CLI does not implement these checks, so use the verified fork entry point.
 
+Install and sync write operational skill and command instructions using the verified local
+fork entry, including commands suggested by hooks. PATH discovery ignores transient npm bins
+and reports opaque shims as unknown rather than trusting them. Explicit package versions remain
+pinned except generated sync, doctor, repair, onboard and upgrade recovery instructions, which
+must use the fork entry rather than select the public distribution. No execution permission is
+added. If the entry is removed, install a reviewed fork checkout or tarball and run its sync.
+
 > **Run it inside the project you are equipping, not inside a clone of this repo.** The catalog's own
 > `package.json` is named `@ericrisco/rsc`, so `npx @ericrisco/rsc` from within a clone resolves to
 > the local bin and fails with `sh: rsc: command not found`. Working on the catalog itself? Use

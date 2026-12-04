@@ -66,7 +66,7 @@ GREEN    → write the least code that makes that test pass. No extra features, 
 TRIANGULATE → add the smallest edge-case test that proves the behavior is not hard-coded
            (only when config.testing.strict_tdd is true and the task has meaningful edge cases).
 REFACTOR → with the test green, clean up names/duplication/shape. Re-run; still green. Only now.
-COMMIT   → commit this task as one logical unit (authorship = Eric; see ship for the rule).
+COMMIT   → commit this task as one logical unit (authorship = the human author, the configured git user; no AI attribution; see ship for the rule).
 ```
 
 The order is load-bearing. **Red before green** is not a suggestion — a test you write *after* the
@@ -108,14 +108,14 @@ task's risk forecast. **The agent never picks or argues down its own tier.**
 
 ### c) Review scaled by tier — fresh context
 
-Tier 1 or 2: first call `npx @ericrisco/rsc review ledger round <slug>/<task>` — before **every**
+Tier 1 or 2: first call `npx @ericrisco/rsc review ledger round <slug>/<task>` — before **every ordinary**
 review of the task, this first one included. Round 1 is the task's first review, not its first fix.
 
 | Tier | Review |
 | --- | --- |
 | 0 | none — the controls (e) still run |
 | 1 | one fresh-context reviewer; frozen brief in `references/per-task-review.md` |
-| 2 | the three refuters (`refuter-correctness` · `refuter-security` · `refuter-tests`) in parallel, as `../review/SKILL.md` runs them; then `review ledger panel <slug>/<task> --lenses correctness,security,tests` — the push gate checks it. Wait for every reviewer inside the turn; never end the turn to ask whether to continue |
+| 2 | the three refuters (`refuter-correctness` · `refuter-security` · `refuter-tests`) in parallel, using the dispatch names in `../review/SKILL.md` (Codex pairs each `agent_type` with a unique underscore `task_name`); then `review ledger panel <slug>/<task> --lenses correctness,security,tests` — the push gate checks it. Wait for every reviewer inside the turn; never end the turn to ask whether to continue |
 
 Every reviewer gets the **spec**, the **diff as a file** (`scripts/review-package <BASE> <HEAD>`, BASE
 = the task's *recorded* base sha, never `HEAD~1`), the **surrounding code** at that sha (not just the
@@ -148,9 +148,9 @@ These are `verify`'s per-task mode (`../verify/SKILL.md`):
 
 A control that did not run is reported as **not run**, never as passed — and the task is not done.
 
-### f) Fix loop — at most 3 rounds
+### f) Fix loop — at most 3 ordinary rounds
 
-Each re-review opens with another `review ledger round <slug>/<task>` (step c). It exits non-zero
+Each ordinary re-review opens with another `review ledger round <slug>/<task>` (step c). It exits non-zero
 on the 4th round with the action to take; obey it (step g).
 
 Follow [criterion evidence and rounds](references/per-task-review.md#criterion-evidence-and-rounds) for panel accounting, criterion/lens metadata and advisory handling.
@@ -166,13 +166,13 @@ Follow [criterion evidence and rounds](references/per-task-review.md#criterion-e
 | Trivial, or no business weight | Fix it and record it in `decisions.md` with the task id |
 | Tier 2, contradicts a decision in `decisions.md`, or no convergence in 3 rounds | Park the task in the **decision queue** (`blocking`) and continue with independent tasks |
 
-The **decision queue** is a `## Decision queue` section in `02-DOCS/wiki/sdd/progress/<slug>.md`, one
-entry per item: its kind, task id, tier, the question, the options, your recommendation, the
-evidence path. **Kind is `blocking` or `review-after`.** Tier 2, a contradiction with a recorded
-decision and no convergence are `blocking`: the task is parked, its dependents wait, and the branch
-cannot merge itself. An assumption you took so work could continue is `review-after`: nothing waits
-and it does not stop a self-merge — the human reads it afterwards. Only a human closes an entry —
-an agent's approval never counts as human.
+Record each item under `## Decision queue` in `02-DOCS/wiki/sdd/progress/<slug>.md` with its kind,
+task id, tier, question, options, recommendation and evidence path. A `blocking` item parks the task
+and its dependents and prevents self-merge. Use it for tier 2, a contradiction with a recorded decision
+or failure to converge. A `review-after` item records an assumption for later human review and allows
+work and self-merge to continue. Only a human closes either kind of entry.
+
+For a confirmed round-three blocker, the owner can authorize [one focused correction and independent validation](../review/references/exceptional-recovery.md). Keep the original task parked until the owner closes the blocking entry on a successful result.
 
 Then append the progress entry and show the checkpoint (below).
 
@@ -339,7 +339,7 @@ outranks the plan, and the plan outranks your in-the-moment preference.
 - **Unresolved `analyze` findings** (contradiction between constitution ↔ spec ↔ plan ↔ tasks) →
   resolve them before any code; they will only get more expensive after the diff exists.
 - **A task forces a constitution violation** → surface it, stop, kick it back to `analyze`/`plan`.
-- **You're on the default branch** → stop before the first commit and ask: branch or default branch (`worktrees`).
+- **You're on a closed default branch** → stop before the first commit and ask: this branch, a new one, or unlock (`worktrees`).
 - **A test won't go red** for the right reason (import error, syntax) → stub the module, fix the test.
 - **The combined suite is red after a parallel merge** → do not checkpoint as done; debug with
   `debug` before continuing.
@@ -349,9 +349,9 @@ outranks the plan, and the plan outranks your in-the-moment preference.
 ## Checklist (copy per task)
 
 ```text
-- [ ] a) RED for the right reason → GREEN → REFACTOR; committed as one unit (authorship = Eric)
+- [ ] a) RED for the right reason → GREEN → REFACTOR; committed as one unit (authorship = the configured git user, no AI attribution)
 - [ ] b) `rsc risk` on the task diff; tier recorded
-- [ ] c) `review ledger round <slug>/<task>` before each review (≤ 3); by tier, fresh context, no pre-judging
+- [ ] c) `review ledger round <slug>/<task>` before each ordinary review (≤ 3); by tier, fresh context, no pre-judging
 - [ ] d) `review consolidate` + `finding-verifier`; `review ledger record`; outcomes closed
 - [ ] e) tests, build, security, traceability — each passed or **not run**
 - [ ] f) re-review only the new diff; class fixed, no repeats

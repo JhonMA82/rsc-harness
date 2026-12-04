@@ -809,9 +809,9 @@ providers:
       imports: ["import anthropic", "from anthropic", "@anthropic-ai/sdk", "@ai-sdk/anthropic", "from langchain_anthropic"]
       env_vars: ["ANTHROPIC_API_KEY"]
       deps: ["anthropic", "@anthropic-ai/sdk", "@ai-sdk/anthropic", "langchain-anthropic"]
-    dashboard_url: "https://console.anthropic.com/settings/keys"
+    dashboard_url: "https://platform.claude.com/settings/keys"
     env_example: |
-      # ANTHROPIC — generate at https://console.anthropic.com/settings/keys
+      # ANTHROPIC — generate at https://platform.claude.com/settings/keys
       ANTHROPIC_API_KEY=
     files:
       test_connection.sh: |
@@ -827,11 +827,11 @@ providers:
         Claude API (Opus, Sonnet, Haiku).
         ## Setup
         1. `cp .env.example .env && chmod 600 .env`
-        2. Key from https://console.anthropic.com/settings/keys
+        2. Key from https://platform.claude.com/settings/keys
         3. `./test_connection.sh`
       CREDENTIALS.md: |
         # Credentials — ANTHROPIC
-        Dashboard: https://console.anthropic.com/settings/keys
+        Dashboard: https://platform.claude.com/settings/keys
         `ANTHROPIC_API_KEY` — secret. Rotate on leak.
 
   - id: GOOGLE_AI
@@ -890,6 +890,43 @@ providers:
       CREDENTIALS.md: |
         Dashboard: https://dashboard.cohere.com/api-keys
         `COHERE_API_KEY` — secret.
+
+  - id: MINIMAX
+    category: ia_texto
+    detectors:
+      imports: ["@ai-sdk/minimax"]
+      env_vars: ["MINIMAX_API_KEY"]
+      deps: ["@ai-sdk/minimax"]
+    dashboard_url: "https://platform.minimax.io/console/keys"
+    env_example: |
+      MINIMAX_API_KEY=
+      # Use cn for a mainland China key.
+      MINIMAX_REGION=global
+    files:
+      test_connection.sh: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        source "$SCRIPT_DIR/.env"
+        : "${MINIMAX_API_KEY:?MINIMAX_API_KEY not set}"
+        case "${MINIMAX_REGION:-global}" in
+          global) base_url="https://api.minimax.io/v1" ;;
+          cn) base_url="https://api.minimaxi.com/v1" ;;
+          *) echo "MINIMAX_REGION must be global or cn" >&2; exit 1 ;;
+        esac
+        curl -fsS --max-time 30 "$base_url/models" -H "Authorization: Bearer $MINIMAX_API_KEY" |
+          python3 -c 'import json, sys; models = json.load(sys.stdin)["data"]; print("Available models:", ", ".join(model["id"] for model in models))'
+      README.md: |
+        # MiniMax
+        Copy `.env.example` to `.env`, run `chmod 600 .env`, and set the key and region.
+        Run `./test_connection.sh` to list the models available to the account.
+        Text model IDs include `MiniMax-M3.1-Flash` and `MiniMax-M3`.
+      CREDENTIALS.md: |
+        # MiniMax credentials
+        For `MINIMAX_REGION=global`, get the key at https://platform.minimax.io/console/keys.
+        For `MINIMAX_REGION=cn`, get the key at https://platform.minimax.cn/console/keys.
+        Set `MINIMAX_API_KEY` to the key issued in that region.
+        Keep the key in the local `.env` file.
 
   - id: MISTRAL
     category: ia_texto

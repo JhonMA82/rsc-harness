@@ -322,7 +322,8 @@ function panelSize(root, slugs, stillValid = () => true) {
   } catch {
     return 0;
   }
-  let best = 0;
+  const sizes = new Map();
+  const recoveries = new Map();
   for (const line of text.split('\n')) {
     let e;
     try {
@@ -330,28 +331,23 @@ function panelSize(root, slugs, stillValid = () => true) {
     } catch {
       continue;
     }
-    if (
-      e?.type !== 'panel' ||
-      typeof e.task !== 'string' ||
-      !Array.isArray(e.lenses)
-    )
+    if (typeof e?.task !== 'string') continue;
+    if (!slugs.some(s => e.task.toLowerCase().replace(/_/g, '-').startsWith(`${s.toLowerCase().replace(/_/g, '-')}/`))) continue;
+    if (e.type === 'recovery') {
+      // The owner's escalation retires the original panel even if later commits only touch docs.
+      sizes.delete(e.task);
+      recoveries.set(e.task, e.finding);
       continue;
-    if (
-      !slugs.some((s) =>
-        e.task
-          .toLowerCase()
-          .replace(/_/g, '-')
-          .startsWith(`${s.toLowerCase().replace(/_/g, '-')}/`),
-      )
-    )
-      continue;
-    if (!stillValid(e.sha)) continue;
-    best = Math.max(
-      best,
-      new Set(e.lenses.map((l) => String(l).toLowerCase())).size,
-    );
+    }
+    const authorized = recoveries.has(e.task);
+    const accepted = authorized
+      ? e.type === 'recovery-result' && e.finding === recoveries.get(e.task) && e.result === 'passed' && e.state === 'resolved'
+      : e.type === 'panel';
+    if (!accepted || !Array.isArray(e.lenses) || !stillValid(e.sha)) continue;
+    const size = new Set(e.lenses.map(l => String(l).toLowerCase())).size;
+    sizes.set(e.task, Math.max(sizes.get(e.task) || 0, size));
   }
-  return best;
+  return Math.max(0, ...sizes.values());
 }
 
 // A linked checkout owns its spec and ledger, just as the review CLI owns its HEAD.
@@ -476,12 +472,21 @@ export function branchCheck(
       reviewedStill(repo, sha, trunk, sello, cfg, tip || 'HEAD'),
     );
     if (best >= required) return null;
+    // A child repo keeps its evidence in the workspace; the panel must name the child's commit.
+    // Forward slashes, and single quotes around anything unusual: the line is meant to be pasted
+    // into a shell, and a directory named after a branch may hold `$()`, `;` or a backtick.
+    const at = relative(evidence, repo).split('\\').join('/');
+    const repoFlag =
+      evidence === repo
+        ? ''
+        : ` --repo ${/^[\w./-]+$/.test(at) ? at : `'${at.replace(/'/g, "'\\''")}'`}`;
     return (
       `Branch "${branch}" is risk tier 2 and its spec passes, but no review panel of ${required} lens(es) is recorded for it` +
       `${best ? ` (largest still valid: ${best})` : ''}. Tier 2 is reviewed by the full panel, not by one reviewer, and a panel covers ` +
       'the commit it was recorded on: code committed after it needs the panel again (the record is self-attested, like the sello). ' +
       `Recover: run the ${required} fresh-context refuters (correctness, security, tests) on the branch, then record it — ` +
-      `\`npx @ericrisco/rsc review ledger panel ${slugs[0]}/closing --lenses correctness,security,tests\` — and push again. ` +
+      `\`npx @ericrisco/rsc review ledger panel ${slugs[0]}/closing --lenses correctness,security,tests${repoFlag}\` (run from ${evidence === repo ? 'the repository' : 'the workspace root'}) — and push again. ` +
+      'For a confirmed blocker parked after round three, the owner can authorize one review on the original task with review ledger recover and recovery-result. ' +
       'To turn this gate off for the project: create `.rsc/.no-asdd-gate`.'
     );
   }

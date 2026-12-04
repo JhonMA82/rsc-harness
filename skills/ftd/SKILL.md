@@ -19,12 +19,11 @@ and answer it.
 
 ## Why this lane exists
 
-The constitution's seventh principle has said it from the start: *«la fricción es proporcional al
+The constitution's seventh principle sets the rule: *«la fricción es proporcional al
 riesgo. Silencio para lo trivial, ceremonia solo donde el fallo es caro. Un sistema que molesta en el
 80% inofensivo acaba apagado, y apagado no protege el 20% que importa.»*
 
-The harness spent a long time contradicting it — every request that sounded like building went
-through the whole chain. This lane is that principle finally implemented, not a new idea.
+This lane applies it: ordinary authorised change does not go through the whole chain.
 
 ## The feature document
 
@@ -48,9 +47,10 @@ status: in-progress
 ## Next            — the single next step, so an interruption costs nothing
 ```
 
-The frontmatter says whose work it is, so «¿qué ha hecho cada uno?» has an answer. You never close
-it by hand: when the branch lands on the default branch, rsc's post-merge hook sets `status: done`
-and replaces Next with where and when it merged (on a closed default branch, via `rsc/knowledge`).
+On a feature branch, rsc's post-merge hook sets `status: done` when the branch lands and records
+the merge under Next. When working directly on the default branch, finish the checklist and record
+the observed evidence, then set `status: done` and update Next in the commit that completes the task.
+Keep unfinished work in progress.
 
 No decision journal, no phase records, no approvals. If a decision was meaningful, one line of
 rationale goes next to the task it belongs to.

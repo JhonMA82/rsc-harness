@@ -44,7 +44,7 @@ export { readPolicy, mergePolicyConfig, policyRoot, changeDetails } from './risk
 // with no switch to stop it, so leaving it out made the lockout permanent.
 export const SELLO_STATE_PATHS = [
   '.rsc/sello.json', '.rsc/sello-config.json', '.rsc/sello-findings.md', '.rsc/sello-log.jsonl',
-  '.rsc/automation-gaps.md', '.rsc/review-ledger.jsonl',
+  '.rsc/automation-gaps.md', '.rsc/review-ledger.jsonl', '.rsc/review-ledger.lock',
 ];
 
 // Worktrees nested inside the project (the assistant's native `.claude/worktrees/`, rsc's own
@@ -242,7 +242,9 @@ export function changeText(rawRoot, base, paths) {
   };
   if (!base) { paths.forEach(readWhole); return out; }
   const tracked = new Set(nulList(git(root, 'ls-files', '-z')));
-  const diff = git(root, 'diff', '-U0', '--no-renames', '--no-color', base) || '';
+  // Explicit prefixes: `diff.mnemonicPrefix=true` in the user's git config would emit c/ and w/,
+  // which the parser below does not recognise (and would silently read no content at all).
+  const diff = git(root, 'diff', '-U0', '--no-renames', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', base) || '';
   let cur = null;
   let header = false;
   for (const line of diff.split('\n')) {

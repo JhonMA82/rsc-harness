@@ -27,7 +27,7 @@ import {
 } from '../targets/memory.js';
 import { wireUpdate, unwireUpdate, updateManagedPaths, updateArtifactsPresent } from '../targets/update-wiring.js';
 import { wireKnowledge, unwireKnowledge, knowledgeManagedPaths, knowledgeArtifactsPresent } from '../targets/knowledge-wiring.js';
-import { wireGitPermissions, unwireGitPermissions, gitPermissionsPath } from '../targets/git-permissions.js';
+import { wireGitPermissions, unwireGitPermissions, gitPermissionsPath, claudeGitOwnershipPath } from '../targets/git-permissions.js';
 import { wireDeepseekBridge } from '../targets/deepseek-bridge.js';
 import { wireOmpBridge, unwireOmpBridge, wireOmpUserLoader, unwireOmpUserLoader, wireOmpPlugin, ompUserLoaderPath, ompPluginDir, ompBridgeManagedPaths, ompBridgeArtifactsPresent } from '../targets/omp-bridge.js';
 import { wireOmpRules, unwireOmpRules, ompRulesPath, ompRulesArtifactsPresent } from '../targets/omp-rules.js';
@@ -162,6 +162,7 @@ export function managedPathsForInstall({ skillIds, agentIds = [], target, home, 
     // as governed would make onboarding verify a file the same plan told the installer not to write.
     if (policy?.alwaysOn !== false) out.push(ompRulesPath(cwd));
   }
+  if (target === 'claude') out.push(claudeGitOwnershipPath(cwd));
   if (gitPermissionsPath(target, cwd)) out.push(gitPermissionsPath(target, cwd)); // backed up before it is merged into
   if (targetHasAgents(target)) {
     const state = readState(paths.stateFile);

@@ -1,6 +1,6 @@
 {
   "name": "@ericrisco/rsc",
-  "version": "4.2.0",
+  "version": "4.2.3",
   "rscDistribution": "github:JhonMA82/rsc-harness",
   "description": "A guided harness builder that turns your goal into a minimal, verified AI-agent setup using strict best practices.",
   "type": "module",
@@ -20,6 +20,7 @@
     "knowledge:doctor": "node scripts/knowledge-doctor.js",
     "spec:gate": "node scripts/spec-gate.js",
     "routing:audit": "node scripts/routing-audit.js",
+    "prompt:audit": "node scripts/prompt-audit.js",
     "design:upstream": "node scripts/design-upstream.js",
     "originality:check": "node scripts/originality-check.js",
     "test": "node scripts/run-tests.mjs",

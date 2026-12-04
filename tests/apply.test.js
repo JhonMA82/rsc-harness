@@ -667,7 +667,7 @@ test('claude: wires ship-guard on PreToolUse(Bash), materialized + idempotent', 
   const settings = JSON.parse(readFileSync(join(cwd, '.claude/settings.json'), 'utf8'));
   const guards = settings.hooks.PreToolUse.filter((e) => JSON.stringify(e).includes('ship-guard'));
   assert.equal(guards.length, 1, 'exactly one ship-guard PreToolUse entry');
-  assert.equal(guards[0].matcher, 'Bash', 'matches Bash tool calls');
+  assert.equal(guards[0].matcher, 'Bash|PowerShell', 'matches both shell tools');
   const cmd = guards[0].hooks[0].command;
   assert.ok(cmd.startsWith('node '), 'invoked via node (Windows-safe)');
   assert.ok(cmd.includes('.rsc/ship-guard.mjs'), 'runs the ship-guard script');
@@ -781,7 +781,7 @@ function profileDir(level) {
   return root;
 }
 
-test('claude: wires danger-guard on PreToolUse(Bash) alongside ship-guard, materialized + idempotent', async () => {
+test('claude: wires danger-guard on Bash and PowerShell alongside ship-guard, materialized + idempotent', async () => {
   const cwd = mkdtempSync(join(tmpdir(), 'rsc-cwd-'));
   await applyInstall({ skillIds: ['suggest'], target: 'claude', cwd });
   await applyInstall({ skillIds: ['suggest'], target: 'claude', cwd }); // re-install → no dupes
@@ -791,7 +791,9 @@ test('claude: wires danger-guard on PreToolUse(Bash) alongside ship-guard, mater
   const ship = settings.hooks.PreToolUse.filter((e) => JSON.stringify(e).includes('ship-guard'));
   assert.equal(danger.length, 1, 'exactly one danger-guard entry');
   assert.equal(ship.length, 1, 'ship-guard still wired (two distinct Bash guards)');
-  assert.equal(danger[0].matcher, 'Bash');
+  const matcher = new RegExp(`^(?:${danger[0].matcher})$`);
+  for (const shell of ['Bash', 'PowerShell']) assert.ok(matcher.test(shell), shell);
+  assert.ok(!matcher.test('Read'));
   assert.ok(danger[0].hooks[0].command.startsWith('node '));
   assert.ok(existsSync(join(cwd, '.rsc/danger-guard.mjs')), 'danger-guard.mjs materialized');
 });
@@ -804,7 +806,7 @@ test('claude: wires gitmoji-guard on PreToolUse(Bash) as a third distinct guard,
   const settings = JSON.parse(readFileSync(join(cwd, '.claude/settings.json'), 'utf8'));
   const gitmoji = settings.hooks.PreToolUse.filter((e) => JSON.stringify(e).includes('gitmoji-guard'));
   assert.equal(gitmoji.length, 1, 'exactly one gitmoji-guard entry');
-  assert.equal(gitmoji[0].matcher, 'Bash');
+  assert.equal(gitmoji[0].matcher, 'Bash|PowerShell');
   assert.ok(gitmoji[0].hooks[0].command.startsWith('node '));
   assert.ok(existsSync(join(cwd, '.rsc/gitmoji-guard.mjs')), 'gitmoji-guard.mjs materialized');
   // The three Bash guards coexist; wiring one must never drop another.

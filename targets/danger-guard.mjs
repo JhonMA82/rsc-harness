@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// rsc Danger guard (claude). Wired by targets/claude.js onto PreToolUse (matcher Bash)
+// rsc Danger guard (claude). Wired by targets/claude.js onto PreToolUse (matcher Bash|PowerShell)
 // as `node ...` so it runs on every platform including Windows.
 //   argv[2] = absolute project root   stdin = PreToolUse hook JSON
 //
 // For a NON-TECHNICAL user (per 02-DOCS/wiki/harness/user-profile.md → technical_level),
-// it DENIES irreversible, foot-gun Bash commands and tells the agent to find a safer,
+// it DENIES irreversible, foot-gun shell commands and tells the agent to find a safer,
 // scoped alternative. Default-safe: if there is no profile yet, the harness convention is
 // "assume non-technical", so the guard is ON.
 //
@@ -17,17 +17,19 @@
 // Disable per project with .rsc/.no-danger-guard — but only when the USER explicitly asks
 // for it (the deny message says so). Fail-open on any internal error (never brick a shell).
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { join, resolve, win32 } from 'node:path';
 
 const root = process.argv[2] || process.cwd();
 
 function allow() { process.exit(0); }
-function ask(why) {
+function ask(why, guidance = 'It cannot be undone, so the person confirms it.') {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'ask',
-      permissionDecisionReason: `rsc: this command ${why}. It cannot be undone, so the person confirms it.`,
+      permissionDecisionReason: `rsc: this command ${why}. ${guidance}`,
     },
   }));
   process.exit(0);
@@ -68,12 +70,75 @@ function technicalLevel() {
 }
 const technical = technicalLevel() === 'technical';
 
-// Only Bash commands can be dangerous here.
+// Claude sends the same command field for either shell.
 let input = {};
 try { input = JSON.parse(readFileSync(0, 'utf8') || '{}'); } catch { allow(); }
-if ((input.tool_name || input.toolName) !== 'Bash') allow();
-const cmd = input.tool_input?.command || input.toolInput?.command || '';
-if (typeof cmd !== 'string' || !cmd) allow();
+const tool = input.tool_name || input.toolName;
+if (tool !== 'Bash' && tool !== 'PowerShell') allow();
+const command = input.tool_input?.command || input.toolInput?.command || '';
+if (typeof command !== 'string' || !command) allow();
+
+// Read literal arguments of direct PowerShell commands. A backslash is a path separator in
+// this shell. Quoted paths stay together and quoted text is never split at a semicolon.
+function powerShellCommands(line) {
+  const commands = [];
+  let words = [];
+  let invoke = false;
+  for (const [token] of line.matchAll(/`\r?\n|#[^\r\n]*|'(?:''|[^'])*'|"(?:`[\s\S]|""|[^"`])*"|[;|&\r\n]|(?:`[\s\S]|[^\s;|&'"`])+/g)) {
+    if (/^`\r?\n$/.test(token) || token.startsWith('#')) continue;
+    if (/^[;|&\r\n]$/.test(token)) {
+      if (words.length) commands.push(words);
+      words = [];
+      invoke = token === '&';
+    } else {
+      words.push(invoke ? token.replace(/^(['"])(.*)\1$/, '$2') : token);
+      invoke = false;
+    }
+  }
+  if (words.length) commands.push(words);
+  return commands;
+}
+
+function protectedPowerShellPath(raw) {
+  const path = raw.replace(/^(['"])(.*)\1$/, '$2').replace(/\//g, '\\');
+  const target = win32.normalize(path).replace(/\\(?:\*)?$/, '').toLowerCase();
+  if (['.', '..', '*', '.git', '~'].includes(target)) return true;
+  if (!raw.startsWith("'") && ['$home', '$env:userprofile'].includes(target)) return true;
+  const absolute = win32.isAbsolute(path);
+  if (!absolute) return false;
+  const same = (value) => target === win32.normalize(value).replace(/\\$/, '').toLowerCase();
+  return same(win32.parse(path).root) || same(root) || same(homedir());
+}
+
+// Option values such as the include filter or the output variable are not deletion targets.
+const PS_REMOVE_VALUE = /^-(?:filter|include|exclude|credential|erroraction|warningaction|informationaction|progressaction|errorvariable|warningvariable|informationvariable|outvariable|pipelinevariable|outbuffer)$/i;
+function protectedRemoval(args) {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (PS_REMOVE_VALUE.test(arg)) { i++; continue; }
+    if (!arg.startsWith('-') && protectedPowerShellPath(arg)) return true;
+  }
+  return false;
+}
+
+const psCommands = tool === 'PowerShell' ? powerShellCommands(command) : null;
+if (psCommands) {
+  for (const [name, ...args] of psCommands) {
+    if (!/^(?:Microsoft\.PowerShell\.Management\\)?(?:Remove-Item|rm|ri|del|erase|rd|rmdir)$/i.test(name)) continue;
+    const flag = (key) => args.some((arg) => arg.toLowerCase() === key || arg.toLowerCase() === key + ':$true');
+    if (!flag('-recurse') || !flag('-force') || flag('-whatif')) continue;
+    const why = 'recursively deletes files and folders with PowerShell';
+    if (!technical) deny(why);
+    if (protectedRemoval(args)) ask(why);
+  }
+}
+
+// PowerShell output commands and standalone string literals only display their text. Other
+// segments still reach the shared rules, including external database clients and disk tools.
+const cmd = psCommands
+  ? psCommands.filter(([name]) => !/^(?:['"]|(?:echo|write-(?:output|host|verbose|warning|information|debug|error))$)/i.test(name))
+    .map((words) => words.join(' ')).join('; ')
+  : command;
 
 // --- the dangerous-command list ---------------------------------------------
 // High-signal, low-false-positive. Each rule: what it catches and the plain why.
@@ -138,11 +203,13 @@ const runSegments = () => {
 
 // A git rule judges the segment that RUNS git, so `echo 'git reset --hard'` is a sentence, not a reset.
 function gitSegment(re) {
+  if (psCommands) return psCommands.some(([name, ...args]) =>
+    /(?:^|[\\/])git(?:\.exe)?$/i.test(name) && re.test(['git', ...args].join(' ')));
   return runSegments().some((segment) => runs(segment, 'git') && re.test(segment));
 }
 
 function isRmRecursiveForce() {
-  if (!/\brm\b/.test(cmd)) return false;
+  if (psCommands || !/\brm\b/.test(cmd)) return false;
   for (const segment of runSegments()) {
     if (!runsRm(segment)) continue;
     const flags = rmFlagsIn(segment);
@@ -200,5 +267,99 @@ for (const rule of RULES) {
     if (FOR_EVERYONE.has(rule.id)) ask(rule.why);
   } catch { /* a rule erroring must never block */ }
 }
+
+// Ask before an assistant publishes named credential files. Inspect Git's path index and
+// commit history only. Remote-tracking refs are the local record of already-published commits.
+const credentialPaths = ['**/.env', '**/.env.*', '**/*.pem', '**/*.key', '**/secrets/**']
+  .map(path => ':(top,glob,icase)' + path)
+  .concat(['example', 'sample', 'template'].map(ext => ':(top,exclude,glob,icase)**/.env.' + ext));
+
+function inspectDeliveryPaths(argv, cwd) {
+  const git = args => spawnSync('git', ['-C', cwd, ...args], {
+    encoding: 'utf8', windowsHide: true, timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  if (git(['rev-parse', '--git-dir']).status !== 0) return;
+  const [action, ...args] = argv;
+  if (action === 'commit') {
+    // Let Git select the actual commit paths, including --all and path-limited commits.
+    // Only selection flags reach the dry run. Message, editor and hook options stay out of it.
+    const selection = [];
+    const paths = [];
+    for (let i = 0; i < args.length; i++) {
+      const arg = args[i];
+      if (arg === '--') { paths.push(...args.slice(i + 1)); break; }
+      if (!arg.startsWith('-')) { paths.push(arg); continue; }
+      if (['--all', '--include', '--only'].includes(arg)) selection.push(arg);
+      if (/^-[^-]/.test(arg)) {
+        const flags = arg.slice(1).split(/[mFCct]/)[0];
+        for (const flag of ['a', 'i', 'o']) if (flags.includes(flag)) selection.push('-' + flag);
+      }
+      if (/^-[^-]*[mFCct]$/.test(arg) || ['--message', '--file', '--reuse-message', '--reedit-message',
+        '--template', '--author', '--date', '--fixup', '--squash', '--cleanup', '--trailer'].includes(arg)) i++;
+    }
+    const preview = git(['-c', 'status.renames=false', 'commit', '--dry-run', '--porcelain', '-z',
+      '--untracked-files=no', ...selection, '--', ...paths]);
+    if (preview.status !== 0) return;
+    for (const item of preview.stdout.split('\0')) {
+      if (!/^[AMTC]/.test(item)) continue;
+      const path = item.slice(3);
+      if (/(?:^|\/)secrets\/|\.(?:pem|key)$/i.test(path) ||
+          (/(?:^|\/)\.env(?:$|\.)/i.test(path) && !/\.env\.(?:example|sample|template)$/i.test(path))) {
+        ask('would commit a filename commonly used for credentials', 'Review the selected files before committing.');
+      }
+    }
+  } else if (action === 'push') {
+    if (args.includes('--delete') || args.includes('-d') || args.includes('--dry-run') || args.includes('-n')) return;
+    // Inspect named sources; for a configured/default push conservatively cover local branches
+    // and tags, including files that were deleted again later in the unpublished history.
+    const [destination, ...explicit] = args.filter(a => !a.startsWith('-'));
+    const branch = git(['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout.trim();
+    const config = key => git(['config', '--get', key]).stdout.trim();
+    const remote = destination || config('branch.' + branch + '.pushRemote') || config('remote.pushDefault') ||
+      config('branch.' + branch + '.remote') || 'origin';
+    const configured = git(['config', '--get-all', 'remote.' + remote + '.push']).stdout.trim();
+    const specs = explicit.length ? explicit : configured.split('\n').filter(Boolean);
+    // --follow-tags adds annotated tags reachable from the selected tips; their commits are already included.
+    const tips = [];
+    if (args.some(a => ['--all', '--branches', '--mirror'].includes(a))) tips.push('--branches');
+    if (args.some(a => ['--tags', '--mirror'].includes(a))) tips.push('--tags');
+    for (const spec of specs) {
+      const src = spec.replace(/^\+/, '').split(':')[0];
+      if (!src && spec !== ':') continue;
+      if (spec === ':' || src.includes('*')) { tips.push('--branches'); continue; }
+      const oid = git(['rev-parse', '--verify', '--end-of-options', src + '^{commit}']);
+      if (oid.status === 0) tips.push(oid.stdout.trim());
+    }
+    if (!tips.length && !specs.length) tips.push(config('push.default') === 'matching' ? '--branches' : 'HEAD');
+    if (!tips.length) return;
+    const hit = git(['log', '-1', '--format=%H', '-m', '--full-history', '--no-renames', '--diff-filter=ACMT',
+      ...tips, '--not', '--remotes', '--', ...credentialPaths]);
+    if (hit.status === 0 && hit.stdout.trim()) ask('could publish a credential filename in local commit history', 'Review the outgoing commits before pushing.');
+  }
+}
+
+function reviewDeliveryPaths() {
+  if (technical || !/\bgit(?:\.exe)?\b/i.test(command) || !/\b(?:commit|push)\b/i.test(command)) return;
+  const commands = psCommands
+    ? psCommands.map(args => args.map(a => a.replace(/^(['"])(.*)\1$/, '$2')))
+    : (SH?.expand(command) || []).map(segment => SH.words(segment).map(word => word.text));
+  let cwd = input.cwd || root;
+  for (const [bin, ...args] of commands) {
+    if (['cd', 'set-location'].includes(bin.toLowerCase()) && args.length === 1) {
+      cwd = resolve(cwd, args[0]);
+      continue;
+    }
+    if (!/(?:^|[\\/])git(?:\.exe)?$/i.test(bin)) continue;
+    let at = cwd;
+    let i = 0;
+    while (args[i] === '-C' && i + 1 < args.length) {
+      at = resolve(at, args[i + 1]);
+      i += 2;
+    }
+    if (['commit', 'push'].includes(args[i])) inspectDeliveryPaths(args.slice(i), at);
+  }
+}
+
+reviewDeliveryPaths();
 
 allow();

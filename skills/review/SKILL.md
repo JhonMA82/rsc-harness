@@ -11,7 +11,7 @@ origin: risco
 
 Tests prove the code works, not that it does what was asked. Review answers that other question: **is the diff correct, well-scoped and faithful to the spec — or did it pass for the wrong reasons?** In ASDD (`../asdd/SKILL.md`) it runs in two modes:
 
-- **Per task** — called from `implement`'s loop after each task's self-check. Depth comes from `npx @ericrisco/rsc risk [--base <ref>] [paths…]` (same path table as the sello, works with the sello off): **tier 0** → no review; **tier 1** → one fresh-context reviewer (a subagent that never saw the implementation conversation); **tier 2** → the three-refuter panel below, recorded after it runs with `npx @ericrisco/rsc review ledger panel <slug>/<task> --lenses correctness,security,tests` (the ship guard refuses to push a tier-2 branch without it — one reviewer is not a panel), and the branch will wait for human approval at ship. The tier reads the diff's content too: auth code in a generic file is tier 2.
+- **Per task** — called from `implement`'s loop after each task's self-check. Depth comes from `npx @ericrisco/rsc risk [--base <ref>] [paths…]` (same path table as the sello, works with the sello off): **tier 0** → no review; **tier 1** → one fresh-context reviewer (a subagent that never saw the implementation conversation); **tier 2** → the three-refuter panel below, recorded after it runs with `npx @ericrisco/rsc review ledger panel <slug>/<task> --lenses correctness,security,tests` (the ship guard refuses to push a tier-2 branch without it — one reviewer is not a panel; when the code lives in a child repo or its worktree and the specs in the workspace, run it from the workspace root with `--repo <path to the reviewed checkout>`, so the panel binds that checkout's commit), and the branch will wait for human approval at ship. The tier reads the diff's content too: auth code in a generic file is tier 2.
 - **Closing review** — once, before `ship`: the whole branch against the spec. Forty individually-correct tasks can still fail to be the feature together: a criterion nobody owned, two tasks that each assumed the other handled an edge, scope that crept in a slice at a time. Read the spec's acceptance criteria and "must respect" list against `git diff <base>...HEAD`, not the task reviews. Its record — tier, counts, verdict, each finding with its outcome — goes to `02-DOCS/wiki/sdd/reviews/<slug>.md`.
 
 This skill owns **two roles that share one discipline**:
@@ -102,9 +102,9 @@ The reviewer is held to the same evidence bar as the author, because a reviewer 
 
 End every review you give with one of three, and nothing mushy in between:
 
-- **`APPROVE`** — no blockers, no unresolved should-fix. Say it plainly and **point to ship**.
-- **`APPROVE WITH NITS`** — mergeable; the nits are the author's call.
-- **`CHANGES REQUESTED`** — one or more blockers/should-fix. List exactly what unblocks it.
+- **`APPROVE`** — no confirmed blocker, nothing else worth noting. Say it plainly and **point to ship**.
+- **`APPROVE WITH NITS`** — no confirmed blocker; should-fix and nits are noted (`--note`) and are the author's call.
+- **`CHANGES REQUESTED`** — one or more blockers that survived the three filters below. List exactly what unblocks it.
 
 ### The sello — when this project opted in
 
@@ -138,6 +138,18 @@ reviewer** running the most relevant pass from the table above; tier 2 → **thr
 fresh-context subagents** (`refuter-correctness` · `refuter-security` · `refuter-tests`), each
 told to *refute* readiness, not confirm it. Fresh context is the point: a reviewer who inherits the
 implementer's context inherits its blind spots. The closing review is always at least tier 1.
+
+On Codex, select the installed profile with `agent_type`. When the router asks for a
+`task_name`, give the thread a separate name using lowercase letters, digits and underscores.
+For a fresh review, use `fork_turns: "none"` when supported. For repeated calls, append a
+unique suffix to the task name (for example, `finding_verifier_2`).
+
+`agent_type` | `task_name`
+--- | ---
+`refuter-correctness` | `refuter_correctness`
+`refuter-security` | `refuter_security`
+`refuter-tests` | `refuter_tests`
+`finding-verifier` | `finding_verifier`
 
 **Give each refuter exactly four inputs — no more, no less.** The diff alone is not enough, and
 that is not a detail: with only the diff, the one failure class no test suite can structurally
@@ -221,11 +233,11 @@ fix-and-re-review is one round of the loop below.
 
 ### Convergence — the fix loop ends
 
-A review loop that never converges is worse than none: Anthropic saw a single PR take 50 rounds.
+A review loop that never converges is worse than none: without a cap, fix and re-review can run indefinitely.
 Five rules, enforced by `npx @ericrisco/rsc review ledger` (`.rsc/review-ledger.jsonl`) rather
 than by memory:
 
-1. **Max 3 rounds per task.** Call `review ledger round <slug>/<task>` before **every** review of
+1. **Max 3 ordinary rounds per task.** Call `review ledger round <slug>/<task>` before **every ordinary** review of
    the task, the first included: round 1 is the task's first review, not its first fix. It exits
    non-zero on the 4th. That is not "try harder": rethink the approach, or park the task in the
    decision queue (a `blocking` entry) and continue with independent work.
@@ -258,6 +270,12 @@ than by memory:
 — `parked` when the finding's task went to the decision queue (neither fixed nor dismissed; a human
 decides). `review ledger stats` then shows totals per outcome, the false rate and mean rounds per
 task — the only way to tell whether a change to the reviewer made it better or worse.
+
+#### Exceptional recovery on the original task
+
+Park a confirmed round-three blocker in the decision queue. The owner may authorize one focused
+correction and independent regression review on that task. Follow the [recovery procedure](references/exceptional-recovery.md)
+to record the decision and verdict. A failed review or remaining blocker keeps the task parked.
 
 The ledger is **local**: it lives in `.rsc/` and is never committed, so it does not travel between
 machines or clones. What lasts is what you write from it — review-evals cases and rules (below).

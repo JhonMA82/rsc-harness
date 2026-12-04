@@ -107,7 +107,7 @@ test('a requested stack agent renders natively with its declared tools on all 9 
       if (path.endsWith('.json')) {
         assert.deepEqual(JSON.parse(text).tools, ['read', 'search']);
       } else if (path.endsWith('.toml')) {
-        assert.match(text, /^tools = \["read", "search"\]$/m);
+        assert.doesNotMatch(text, /^tools\s*=/m);
       } else if (target === 'opencode' && major === '1') {
         // OpenCode 1.x: the V1 tools map. Restrict-only: a read-only reviewer is denied the edit
         // and shell tools it never declared, and is granted nothing.
